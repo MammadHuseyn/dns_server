@@ -13,7 +13,7 @@ if __name__ == '__main__':
 
     parser = argparse.ArgumentParser()
     parser.add_argument('domain')
-    parser.add_argument('q_id', nargs='?', type = int, default=None)
+    parser.add_argument('q_id', nargs='?', type  = int, default=None)
     args = parser.parse_args()
 
     query = encode_message(build_query(name = args.domain, query_id=args.q_id))

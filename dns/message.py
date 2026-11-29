@@ -18,8 +18,8 @@ class Header:
         self.arcount = arcount
 
     def __repr__(self):
-        return (f'ID: {self.q_id}\nQR: {self.qr}, Opcode: {self.opcode}\n'
-                f'AA: {self.aa}, TC: {self.tc}, RD: {self.rd}, RA: {self.ra}, Rcode: {self.rcode}\n'
+        return (f'ID: {self.q_id}\nQR: {self.qr}, Opcode: {self.opcode}, '
+                f'AA: {self.aa}, TC: {self.tc}, RD: {self.rd}, RA: {self.ra}, Rcode: {self.rcode}, '
                 f'QDCount: {self.qdcount}, ANCount: {self.ancount}, NSCount: {self.nscount}, ARCount: {self.arcount}')
     
     def flags(self):
@@ -49,9 +49,22 @@ class Question:
         return (f'QName: {self.qname}, QType: {self.qtype}, QClass: {self.qclass}')
 
 class Message():
-    def __init__(self, header: Header, questions=None):
+    def __init__(self, header: Header, questions=None, answers = None, authorities=None, additionals=None):
         self.header = header
         self.questions = list(questions) if questions is not None else []
+
+
+class ResourceRecord:
+    def __init__(self, name, rtype, rclass, ttl, rdata):
+        self.name = name
+        self.rtype = rtype
+        self.rclass = rclass
+        self.ttl = ttl #seconds it may be cached
+        self.rdata = rdata #the decoded data    
+
+    def __repr__(self):
+            return (f'Name: {self.name}, Record Type: {self.rtype}, RClass: {self.rclass}, TTL: {self.ttl}, Data: {self.rdata}')
+    
 
 
 
