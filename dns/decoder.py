@@ -14,6 +14,7 @@ from .message import Header
 
 def decode_name(data, offset):
 
+    start_offset = offset
     labels = []
 
     while True:
@@ -28,7 +29,18 @@ def decode_name(data, offset):
             return '.'.join(labels), offset
 
         if length & 0xC0 == 0xC0:
-            raise NotImplementedError('compression pointer')
+            if offset >= len(data):
+                raise ValueError('compression pointer extends past the end of data')
+
+            target = ((length & 0x3F) << 8) | data[offset]
+            if target >= start_offset:
+                raise ValueError('compression pointer does not point backwards')
+
+            suffix, _ = decode_name(data, target)
+            if suffix:
+                labels.append(suffix)
+            return '.'.join(labels), offset + 1
+
         if length & 0xC0:
             raise ValueError('invalid label lenght')
 
