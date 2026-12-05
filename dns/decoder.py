@@ -126,3 +126,30 @@ def decode_header(data):
     )
 
 
+def read_records(data, offset, count):
+    records = []
+    for _ in range(count):
+        record, offset = decode_record(data, offset)
+        records.append(record)
+    return records, offset
+
+
+def decode_message(data):
+    header = decode_header(data)
+    offset = 12
+
+    questions = []
+    for _ in range(header.qdcount):
+        question, offset = decode_question(data, offset)
+        questions.append(question)
+
+    answers, offset = read_records(data, offset, header.ancount)
+    authorities, offset = read_records(data, offset, header.nscount)
+    additionals, offset = read_records(data, offset, header.arcount)
+
+    if offset != len(data):
+        raise ValueError('something is wrong with the packet')
+
+    return Message(header, questions, answers, authorities, additionals)
+
+

@@ -52,6 +52,9 @@ class Message():
     def __init__(self, header: Header, questions=None, answers = None, authorities=None, additionals=None):
         self.header = header
         self.questions = list(questions) if questions is not None else []
+        self.answers = list(answers) if answers is not None else []
+        self.authorities = list(authorities) if authorities is not None else []
+        self.additionals = list(additionals) if additionals is not None else []
 
 
 class ResourceRecord:
