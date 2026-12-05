@@ -1,5 +1,10 @@
 
+import ipaddress
 import struct
+
+from .constants import(
+    RecordType,
+)
 
 from .constants import (
     FLAG_AA,
@@ -10,7 +15,7 @@ from .constants import (
     OPCODE_SHIFT,
     RCODE_MASK,
 )
-from .message import Header
+from .message import Header, Question, Message, ResourceRecord
 
 def decode_name(data, offset):
 
@@ -52,6 +57,52 @@ def decode_name(data, offset):
         offset = label_end
 
 
+def decode_question(data, offset):
+    qname, q_offset = decode_name(data, offset)
+    if q_offset+4 > len(data):
+        raise ValueError('question does not contain class or type')
+        
+    qtype, qclass = struct.unpack(">HH", data[q_offset:q_offset+4])
+    return Question(qname, qtype, qclass), q_offset+4
+
+
+
+def decode_rdata(data, rtype, rdata_start, rdlength):
+    rdata_end = rdata_start + rdlength
+    if rdata_start < 0 or rdata_end > len(data):
+        raise ValueError('record data extends past the end of the message')
+
+    rdata = data[rdata_start:rdata_end]
+    if rtype == RecordType.A:
+        if rdlength != 4:
+            raise ValueError('A record data must be 4 bytes')
+        return str(ipaddress.IPv4Address(rdata)), rdata_end
+
+    if rtype == RecordType.AAAA:
+        if rdlength != 16:
+            raise ValueError('AAAA record data must be 16 bytes')
+        return str(ipaddress.IPv6Address(rdata)), rdata_end
+
+    if rtype in (RecordType.NS, RecordType.CNAME, RecordType.PTR):
+        name, name_end = decode_name(data, rdata_start)
+        if name_end != rdata_end:
+            raise ValueError('record name does not match the declared data length')
+        return name, rdata_end
+
+    return rdata, rdata_end
+
+
+def decode_record(data, offset):
+    name, record_offset = decode_name(data, offset)
+    if record_offset + 10 > len(data):
+        raise ValueError('resource record header extends past the end of the message')
+
+    rtype, rclass, ttl, rdlength = struct.unpack(">HHIH", data[record_offset:record_offset + 10])
+    rdata_start = record_offset + 10
+    rdata, rdata_offset = decode_rdata(data, rtype, rdata_start, rdlength)
+    return ResourceRecord(name, rtype, rclass, ttl, rdata), rdata_offset
+
+
 
 def decode_header(data):
     if len(data) < 12:
@@ -73,4 +124,5 @@ def decode_header(data):
         nscount=nscount,
         arcount=arcount,
     )
+
 
