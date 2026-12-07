@@ -4,81 +4,77 @@ import struct
 
 from dns.encoder import build_query, encode_message
 from dns.transport import send_query, check_response
-from dns.constants import FLAG_AA, FLAG_QR, FLAG_RA, FLAG_RD, FLAG_TC, RCODE_MASK, OPCODE_SHIFT, Rcode
+from dns.constants import FLAG_AA, FLAG_QR, FLAG_RA, FLAG_RD, FLAG_TC, RCODE_MASK, OPCODE_SHIFT, Rcode, RecordType, RecordClass
 from dns.decoder import decode_message
+from dns.resolver import resolve,NameNotFoundError
 
+def dns_value_name(enum_class, value, fallback):
+    try:
+        return enum_class(value).name
+    except ValueError:
+        return f"{fallback}{value}"
 
+def record_type_name(value):
+    return dns_value_name(RecordType, value, "TYPE")
+
+def record_class_name(value):
+    return dns_value_name(RecordClass, value, "CLASS")
+
+def label(value):
+    return value.name if hasattr(value, "name") else str(value)
+
+def show_section(title, items, format_item):
+    print(f"\n{title} ({len(items)})")
+    print("-" * 50)
+    if items:
+        for item in items:
+            print(format_item(item))
+    else:
+        print("(none)")
 
 if __name__ == '__main__':
 
     parser = argparse.ArgumentParser()
     parser.add_argument('domain')
     parser.add_argument('q_id', nargs='?', type  = int, default=None)
+    parser.add_argument('-s','--server', default='8.8.8.8')
+    parser.add_argument('-n','--no-recurse', action = 'store_true')
+    parser.add_argument('-r','--resolver', action="store_true")
     args = parser.parse_args()
 
-    query = encode_message(build_query(name = args.domain, query_id=args.q_id))
+    if args.resolver:
+        try:
+            answers = resolve(args.domain)
+            print(answers)
+        except NameNotFoundError:
+            raise print(f'{args.domain}: name does not exists (NXDOMAIN)')
+        
+    else: 
+        query = encode_message(build_query(name = args.domain, query_id=args.q_id, recursion_desired=not args.no_recurse))
 
-    response = send_query(query, "8.8.8.8")
-    check_response(query, response)
+        response = send_query(query, args.server)
+        check_response(query, response)
 
-    msg = decode_message(response)
+        msg = decode_message(response)
 
-    print(msg.header, '\n')
-    print(msg.questions, '\n')
-    print(msg.answers, '\n')
-    print(msg.authorities, '\n')
-    print(msg.additionals, '\n')
+        h = msg.header
+        print(f"ID: {h.q_id} | Response: {h.qr} | Opcode: {label(h.opcode)} | Rcode: {label(h.rcode)}")
+        print(f"Flags: AA={h.aa} TC={h.tc} RD={h.rd} RA={h.ra}")
+        print(f"Counts: Questions={h.qdcount} Answers={h.ancount} Authorities={h.nscount} Additionals={h.arcount}")
 
-    # q_id, flags, qdcount, ancount, nscount, arcount = struct.unpack(">6H", response[:12])
+        show_section("Questions", msg.questions, lambda q: (
+            f"{q.qname}  {record_type_name(q.qtype)}  "
+            f"{record_class_name(q.qclass)}"))
 
-    # #flags
-    # qr = bool(flags & FLAG_QR)
-    # aa = bool(flags & FLAG_AA)
-    # tc = bool(flags & FLAG_TC)
-    # rd = bool(flags & FLAG_RD)
-    # ra = bool(flags & FLAG_RA)
+        def format_record(r):
+            data = r.rdata.hex(" ") if isinstance(r.rdata, bytes) else r.rdata
+            return (
+                f"{r.name}  {r.ttl}s  {record_class_name(r.rclass)}  "
+                f"{record_type_name(r.rtype)}  {data}"
+            )
 
-    # opcode = (flags >> OPCODE_SHIFT) & 0xF
-    # rcode_num = flags & RCODE_MASK
+        show_section("Answers", msg.answers, format_record)
+        show_section("Authorities", msg.authorities, format_record)
+        show_section("Additionals", msg.additionals, format_record)
 
-    # try:
-    #     rcode_name = Rcode(rcode_num).name
-    # except:
-    #     raise ValueError('Rcode name error')
-
-    # print(f"ID:      {q_id:#06x} ({q_id})")
-    # print(f"Flags:   {flags} (QR={int(qr)}, Opcode={opcode}, AA={int(aa)}, TC={int(tc)}, RD={int(rd)}, RA={int(ra)}, RCODE={rcode_name})")
-    # print(f"QDCOUNT: {qdcount}")
-    # print(f"ANCOUNT: {ancount}")
-    # print(f"NSCOUNT: {nscount}")
-    # print(f"ARCOUNT: {arcount}")
-
-    #ans_name, ans_type, ans_class, ttl, rdlen, rdata  = struct.unpack('>HHHIHI', response[32:48])
-    #print(ans_name, ans_type, ans_class, ttl, rdlen, rdata)
-
-    """
-    bytes	hex	field	meaning
-    32-33	c00c	NAME	compression pointer → name at byte 12 (see below)
-    34-35	0001	TYPE	A
-    36-37	0001	CLASS	IN
-    38-41	00000214	TTL	532 seconds the answer can be cached (4 bytes!)
-    42-43	0004	RDLENGTH	the data is 4 bytes long
-    44-47	08080808	RDATA	8.8.8.8
-    """
-
-
-"""
- 15 | 14 13 12 11 | 10 | 9  | 8  | 7  | 6 5 4 | 3 2 1 0
- QR |   Opcode    | AA | TC | RD | RA |   Z   |  RCODE
-"""
-
-"""header
-    bytes	hex	field	meaning
-    0-1	0016	ID	22, the same as the query ✔
-    2-3	8080	FLAGS	QR = 1 (response), RA = 1
-    4-5	0001	QDCOUNT	1 question
-    6-7	0002	ANCOUNT	2 answers
-    8-9	0000	NSCOUNT	0
-    10-11	0000	ARCOUNT	0
-"""
-    
+  
