@@ -1,3 +1,4 @@
+```
 Message
 ├── Header (always 12 bytes)
 │   ├── ID        2 bytes   matches a response to its query
@@ -13,3 +14,4 @@ Message
 └── Additional section (ARCOUNT × Resource Record)
         └── Resource Record = NAME (variable) + TYPE (2) + CLASS (2)
                               + TTL (4) + RDLENGTH (2) + RDATA (RDLENGTH bytes)
+```
