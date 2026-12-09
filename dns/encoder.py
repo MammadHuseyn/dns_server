@@ -54,7 +54,7 @@ def encode_message(message):
     message.header.arcount = len(message.additionals)
 
     res = encode_header(message.header)
-    
+
     for question in message.questions:
         res += encode_question(question)
     for answer in message.answers:
@@ -102,10 +102,10 @@ def encode_rdata(rtype, rdata):
 def encode_record(record):
     rdata_bytes = encode_rdata(record.rtype, record.rdata)
 
-    encode = struct.pack('>HHIH',
+    header_fields = struct.pack('>HHIH',
                          record.rtype,
                          record.rclass,
                          record.ttl,
-                         len(rdata_bytes),)
+                         len(rdata_bytes))
 
-    return encode_name(record.name) + encode + rdata_bytes    
+    return encode_name(record.name) + header_fields + rdata_bytes    

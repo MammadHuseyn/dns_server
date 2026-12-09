@@ -22,14 +22,14 @@ def find_answers(message, name, qtype):
 
     for record in message.answers:
         if record.rtype == qtype and record.name.lower() == name.lower():
-            answers.append(record.rdata)
+            answers.append(record)
 
     return answers
 
 def find_cname(message, name):
     for record in message.answers:
         if record.rtype == RecordType.CNAME and name.lower() == record.name.lower():
-            return record.rdata
+            return record
     return None
 
 def find_ns_names(message):
@@ -49,36 +49,38 @@ def find_next_servers(message):
     return servers
 
 
-def query_servers(name, qtype, servers, depth):
+def query_servers(name, qtype, servers, depth, verbose = False):
     servers = list(servers)
     random.shuffle(servers)
 
     for server in servers:
-        print(f'{"  " * depth}Querying {server} for {name}')
+        if verbose:
+            print(f'{"  " * depth}Querying {server} for {name}')
         try:
             message = query_server(name, qtype, server)
         except (OSError, ValueError) as exc:
-            print(f'  {"  " * depth}Server {server} failed: {exc}')
+            if verbose:
+                print(f'  {"  " * depth}Server {server} failed: {exc}')
             continue
         if message.header.rcode in (Rcode.SERVERFAIL, Rcode.REFUSED):
             try:
                 rcode_name = Rcode(message.header.rcode).name
             except ValueError:
                 rcode_name = f"RCODE{message.header.rcode}"
-
-            print(f'{"  " * depth}Server {server} returned {rcode_name}')
+            if verbose:
+                print(f'{"  " * depth}Server {server} returned {rcode_name}')
             continue
 
         return message
     raise RuntimeError('all servers failed')
 
-def resolve(name, qtype=RecordType.A, depth=0):
+def resolve(name, qtype=RecordType.A, depth=0, verbose = False):
     if depth>5:
         raise RuntimeError('depth is more than 5')
     servers = ROOT_SERVERS
     for _ in range(20):
                 
-        message = query_servers(name, qtype, servers, depth)
+        message = query_servers(name, qtype, servers, depth, verbose)
 
         if message.header.rcode == Rcode.NAMEERROR:
             raise NameNotFoundError(name)
@@ -87,10 +89,13 @@ def resolve(name, qtype=RecordType.A, depth=0):
         if answers:
             return answers
 
-        target = find_cname(message, name)
-        if target:
-            print(f'{"  " * depth}→ CNAME {target}')
-            return resolve(target, qtype, depth+1)
+        cname_record = find_cname(message, name)
+        if cname_record:
+            target = cname_record.rdata
+            if verbose:
+                print(f'{"  " * depth}→ CNAME {target}')
+            rest = resolve(target, qtype, depth=depth+1, verbose=verbose)
+            return [cname_record] + rest
 
         if message.header.aa:
             return []
@@ -107,9 +112,13 @@ def resolve(name, qtype=RecordType.A, depth=0):
         servers = []
         for ns_name in ns_names:
             try:
-                servers = resolve(ns_name, qtype=RecordType.A, depth=depth+1)
+                records = resolve(ns_name, qtype=RecordType.A, depth=depth+1, verbose=verbose)
+                for r in records:
+                    if r.rtype == RecordType.A:
+                        servers = r.rdata
             except (NameNotFoundError, RuntimeError, TimeoutError, ValueError) as exc:
-                print(f'{"  " * depth}Could not resolve nameserver {ns_name}: {exc}')
+                if verbose:
+                    print(f'{"  " * depth}Could not resolve nameserver {ns_name}: {exc}')
                 continue
             if servers:
                 break

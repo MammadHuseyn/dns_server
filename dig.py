@@ -32,6 +32,13 @@ def show_section(title, items, format_item):
     else:
         print("(none)")
 
+def format_record(r):
+    data = r.rdata.hex(" ") if isinstance(r.rdata, bytes) else r.rdata
+    return (
+        f"{r.name}  {r.ttl}s  {record_class_name(r.rclass)}  "
+        f"{record_type_name(r.rtype)}  {data}"
+    )
+
 if __name__ == '__main__':
 
     parser = argparse.ArgumentParser()
@@ -40,12 +47,13 @@ if __name__ == '__main__':
     parser.add_argument('-s','--server', default='8.8.8.8')
     parser.add_argument('-n','--no-recurse', action = 'store_true')
     parser.add_argument('-r','--resolver', action="store_true")
+    parser.add_argument('-v', '--verbose', default=False)
     args = parser.parse_args()
 
     if args.resolver:
         try:
-            answers = resolve(args.domain)
-            print(answers)
+            records = resolve(args.domain)
+            show_section("Answers", records, format_record)
         except NameNotFoundError:
             raise print(f'{args.domain}: name does not exists (NXDOMAIN)')
         
@@ -65,13 +73,6 @@ if __name__ == '__main__':
         show_section("Questions", msg.questions, lambda q: (
             f"{q.qname}  {record_type_name(q.qtype)}  "
             f"{record_class_name(q.qclass)}"))
-
-        def format_record(r):
-            data = r.rdata.hex(" ") if isinstance(r.rdata, bytes) else r.rdata
-            return (
-                f"{r.name}  {r.ttl}s  {record_class_name(r.rclass)}  "
-                f"{record_type_name(r.rtype)}  {data}"
-            )
 
         show_section("Answers", msg.answers, format_record)
         show_section("Authorities", msg.authorities, format_record)
