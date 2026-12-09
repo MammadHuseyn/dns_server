@@ -1,3 +1,4 @@
+import ipaddress
 import struct
 from .constants import MAX_LABEL_LEN, MAX_NAME_LEN, RecordClass, RecordType
 from .message import Header, Question, Message
@@ -48,9 +49,20 @@ def encode_question(question):
 
 def encode_message(message):
     message.header.qdcount = len(message.questions)
+    message.header.ancount = len(message.answers)
+    message.header.nscount = len(message.authorities)
+    message.header.arcount = len(message.additionals)
+
     res = encode_header(message.header)
+    
     for question in message.questions:
         res += encode_question(question)
+    for answer in message.answers:
+        res += encode_record(answer)
+    for authority in message.authorities:
+        res+= encode_record(authority)
+    for additional in message.additionals:
+        res += encode_record(additional)
 
     return res
 
@@ -61,3 +73,39 @@ def build_query(name, qtype=RecordType.A, qclass=RecordClass.IN, recursion_desir
     question = Question(qname=name, qtype=qtype, qclass=qclass)
     message = Message(header, [question])
     return message
+
+
+# Step 5
+
+def encode_rdata(rtype, rdata):
+    if rtype == RecordType.A:
+        if not isinstance(rdata, str):
+            raise ValueError('A record data must be an IPv4 address string')
+        return ipaddress.IPv4Address(rdata).packed
+        #it returns its four byte network representation
+        #192.0.2.1 -> C0 00 02 01
+
+    if rtype == RecordType.AAAA:
+        if not isinstance(rdata, str):
+            raise ValueError('AAAA record data must be an IPv6 address string')
+        return ipaddress.IPv6Address(rdata).packed
+
+    if rtype in (RecordType.NS, RecordType.CNAME, RecordType.PTR):
+        if not isinstance(rdata, str):
+            raise ValueError('Record name data must be a string')
+        return encode_name(rdata)
+
+    if isinstance(rdata, (bytes, bytearray, memoryview)):
+        return bytes(rdata)
+    raise ValueError('Opaque record data must be bytes')
+
+def encode_record(record):
+    rdata_bytes = encode_rdata(record.rtype, record.rdata)
+
+    encode = struct.pack('>HHIH',
+                         record.rtype,
+                         record.rclass,
+                         record.ttl,
+                         len(rdata_bytes),)
+
+    return encode_name(record.name) + encode + rdata_bytes    
