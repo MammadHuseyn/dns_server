@@ -48,6 +48,7 @@ if __name__ == '__main__':
     parser.add_argument('-n','--no-recurse', action = 'store_true')
     parser.add_argument('-r','--resolver', action="store_true")
     parser.add_argument('-v', '--verbose', default=False)
+    parser.add_argument('-p','--port', type=int, default=53)
     args = parser.parse_args()
 
     if args.resolver:
@@ -60,7 +61,7 @@ if __name__ == '__main__':
     else: 
         query = encode_message(build_query(name = args.domain, query_id=args.q_id, recursion_desired=not args.no_recurse))
 
-        response = send_query(query, args.server)
+        response = send_query(query, args.server, port = args.port)
         check_response(query, response)
 
         msg = decode_message(response)
