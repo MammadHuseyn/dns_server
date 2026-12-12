@@ -5,6 +5,9 @@ from dns.encoder import encode_message, encode_record
 from dns.decoder import decode_message, decode_header
 import socket, time, traceback
 
+import threading
+
+
 def build_response(query, answers, rcode=Rcode.NOERROR):
     header = Header(
         query.header.q_id,
@@ -44,6 +47,8 @@ def handle_query(data):
     else:
         question = query.questions[0]
         try:
+            if question.qname == "slow.test":
+                time.sleep(5)
             answers = resolve(question.qname, question.qtype, verbose=True)
             response = build_response(query, answers)
         except NameNotFoundError:
@@ -62,29 +67,27 @@ def serve(host="127.0.0.1", port=5300):
         print(f"Listening on {host}:{port}")
 
         while True:
-            try:
-                
+            try:   
                 data, client = sock.recvfrom(UDP_MAX_SIZE)
-                start = time.perf_counter()
                 print(f"received {len(data)} bytes from {client}")
+                t = threading.Thread(target=handle_and_reply, args=(sock, data, client), daemon=True)
+                t.start()
+            except ConnectionResetError:
+                continue
 
-                response = handle_query(data)
-                if response is None:
-                    continue
 
-                if len(response) > UDP_MAX_SIZE:
-                    message = decode_message(response)
-                    message.header.tc = True
-                    message.answers = []
-                    response = encode_message(message)
+def handle_and_reply(sock, data, client):
 
-                
-                sock.sendto(response, client)
-                elapsed = time.perf_counter() - start
-                print(f"{client} answered in {elapsed:.2f}s")
-            except Exception:
-                traceback.print_exc()
-
+    try:
+        start = time.perf_counter()
+        response = handle_query(data)
+        if response is None:
+            return
+        sock.sendto(response, client)
+        elapsed = time.perf_counter() - start
+        print(f"{client} answered in {elapsed:.2f}s")
+    except Exception:
+        traceback.print_exc()
 
 if __name__ == "__main__":
     serve()
