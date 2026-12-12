@@ -10,8 +10,10 @@ from dns.cache import Cache
 CACHE = Cache()
 
 class NameNotFoundError(Exception):
-    pass
-
+    def __init__(self, name, soa=None):
+        super().__init__(name)
+        self.name = name
+        self.soa = soa
 
 def query_server(name, qtype, server):
     query = encode_message(build_query(name=name, qtype=qtype, recursion_desired=False))
@@ -41,6 +43,47 @@ def find_ns_names(message):
         if record.rtype == RecordType.NS:
             ns_names.add(record.rdata.lower())
     return ns_names
+
+def find_soa(message):
+    for record in message.authorities:
+        if record.rtype == RecordType.SOA:
+            return record
+    return None
+
+def find_zone(message):
+    for record in message.authorities:
+        if record.rtype == RecordType.NS:
+            return record.name.lower().rstrip(".")
+    return None
+
+
+def _cache_referral(message, name, servers):
+    zone = find_zone(message)
+    if zone is None or not servers:
+        return
+
+    normalized_name = name.lower().rstrip(".")
+    if normalized_name != zone and not normalized_name.endswith("." + zone):
+        return
+
+    ttl = min(
+        record.ttl
+        for record in message.authorities
+        if record.rtype == RecordType.NS
+    )
+    CACHE.put_referral(zone, servers, ttl)
+
+
+def closest_servers(name):
+    normalized_name = name.lower().rstrip(".")
+    labels = normalized_name.split(".") if normalized_name else []
+    for i in range(len(labels)):
+        zone = ".".join(labels[i:])
+        servers = CACHE.get_referral(zone)
+        if servers is not None:
+            return zone, servers
+    return ".", ROOT_SERVERS
+
 
 def find_next_servers(message):
     servers = []
@@ -78,14 +121,27 @@ def query_servers(name, qtype, servers, depth, verbose = False):
     raise RuntimeError('all servers failed')
 
 def resolve(name, qtype=RecordType.A, depth=0, verbose=False):
-    cached = CACHE.get(name, qtype)
-    if cached is not None:
+    hit = CACHE.get(name, qtype)
+    if hit is not None:
+        rcode, records, soa = hit
+        if rcode == Rcode.NAMEERROR:
+            if verbose:
+                print(f'{"  " * depth}cache hit: NXDOMAIN')
+            raise NameNotFoundError(name, soa)
         if verbose:
-            print(f'{"  " * depth}cache hit: {name}')
-        return cached
+            print(f'{"  " * depth}cache hit')
+        return records
 
-    records = _resolve_from_root(name, qtype, depth, verbose)
-    CACHE.put(name, qtype, records)
+    try:
+        records, soa = _resolve_from_root(name, qtype, depth, verbose)
+    except NameNotFoundError as exc:
+        CACHE.put_negative(name, qtype, Rcode.NAMEERROR, exc.soa)
+        raise
+
+    if records:
+        CACHE.put(name, qtype, records)
+    else:
+        CACHE.put_negative(name, qtype, Rcode.NOERROR, soa)
     return records
 
 
@@ -93,17 +149,17 @@ def resolve(name, qtype=RecordType.A, depth=0, verbose=False):
 def _resolve_from_root(name, qtype=RecordType.A, depth=0, verbose = False):
     if depth>5:
         raise RuntimeError('depth is more than 5')
-    servers = ROOT_SERVERS
+    _, servers = closest_servers(name)
     for _ in range(20):
                 
         message = query_servers(name, qtype, servers, depth, verbose)
 
         if message.header.rcode == Rcode.NAMEERROR:
-            raise NameNotFoundError(name)
+            raise NameNotFoundError(name, find_soa(message))
 
         answers = find_answers(message, name, qtype)
         if answers:
-            return answers
+            return answers, None
 
         cname_record = find_cname(message, name)
         if cname_record:
@@ -111,13 +167,14 @@ def _resolve_from_root(name, qtype=RecordType.A, depth=0, verbose = False):
             if verbose:
                 print(f'{"  " * depth}→ CNAME {target}')
             rest = resolve(target, qtype, depth=depth+1, verbose=verbose)
-            return [cname_record] + rest
+            return [cname_record] + rest, None
 
         if message.header.aa:
-            return []
+            return [], find_soa(message)
 
         next_servers = find_next_servers(message)
         if next_servers:
+            _cache_referral(message, name, next_servers)
             servers = next_servers
             continue
 
@@ -129,9 +186,11 @@ def _resolve_from_root(name, qtype=RecordType.A, depth=0, verbose = False):
         for ns_name in ns_names:
             try:
                 records = resolve(ns_name, qtype=RecordType.A, depth=depth+1, verbose=verbose)
-                for r in records:
-                    if r.rtype == RecordType.A:
-                        servers = r.rdata
+                servers = [
+                    record.rdata
+                    for record in records
+                    if record.rtype == RecordType.A
+                ]
             except (NameNotFoundError, RuntimeError, TimeoutError, ValueError) as exc:
                 if verbose:
                     print(f'{"  " * depth}Could not resolve nameserver {ns_name}: {exc}')
@@ -141,6 +200,6 @@ def _resolve_from_root(name, qtype=RecordType.A, depth=0, verbose = False):
 
         if not servers:
             raise RuntimeError('could not resolve any nameserver addresses')
-        
-        
+        _cache_referral(message, name, servers)
+
     raise RuntimeError('too many referrals')
