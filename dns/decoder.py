@@ -15,7 +15,7 @@ from .constants import (
     OPCODE_SHIFT,
     RCODE_MASK,
 )
-from .message import Header, Question, Message, ResourceRecord
+from .message import Header, Question, Message, ResourceRecord, SOA
 
 def decode_name(data, offset):
 
@@ -88,6 +88,18 @@ def decode_rdata(data, rtype, rdata_start, rdlength):
         if name_end != rdata_end:
             raise ValueError('record name does not match the declared data length')
         return name, rdata_end
+
+    if rtype == RecordType.SOA:
+        mname, offset = decode_name(data, rdata_start)
+        rname, offset = decode_name(data, offset)
+        if offset + 20 > rdata_end:
+            raise ValueError('SOA record data is too short')
+        if offset + 20 != rdata_end:
+            raise ValueError('SOA record data does not match the declared data length')
+        serial, refresh, retry, expire, minimum = struct.unpack(
+            '>5I', data[offset:offset + 20]
+        )
+        return SOA(mname, rname, serial, refresh, retry, expire, minimum), rdata_end
 
     return rdata, rdata_end
 

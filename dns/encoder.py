@@ -1,7 +1,7 @@
 import ipaddress
 import struct
 from .constants import MAX_LABEL_LEN, MAX_NAME_LEN, RecordClass, RecordType
-from .message import Header, Question, Message
+from .message import Header, Question, Message, SOA
 import secrets
 
 def encode_header(header):
@@ -94,6 +94,22 @@ def encode_rdata(rtype, rdata):
         if not isinstance(rdata, str):
             raise ValueError('Record name data must be a string')
         return encode_name(rdata)
+
+    if rtype == RecordType.SOA:
+        if not isinstance(rdata, SOA):
+            raise ValueError('SOA record data must be an SOA instance')
+        return (
+            encode_name(rdata.mname)
+            + encode_name(rdata.rname)
+            + struct.pack(
+                '>5I',
+                rdata.serial,
+                rdata.refresh,
+                rdata.retry,
+                rdata.expire,
+                rdata.minimum,
+            )
+        )
 
     if isinstance(rdata, (bytes, bytearray, memoryview)):
         return bytes(rdata)

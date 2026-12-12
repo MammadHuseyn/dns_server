@@ -67,7 +67,20 @@ class ResourceRecord:
 
     def __repr__(self):
             return (f'Name: {self.name}, Record Type: {self.rtype}, RClass: {self.rclass}, TTL: {self.ttl}, Data: {self.rdata}')
-    
+
+
+class SOA:
+    def __init__(self, mname, rname, serial, refresh, retry, expire, minimum):
+        self.mname = mname
+        self.rname = rname
+        self.serial = serial
+        self.refresh = refresh
+        self.retry = retry
+        self.expire = expire
+        self.minimum = minimum
+
+    def __repr__(self):
+        return (f'MName: {self.mname}, RName: {self.rname}, Serial: {self.serial}, Refresh: {self.refresh}, Retry: {self.retry}, Expire: {self.expire}, Minimum: {self.minimum}')
 
 
 
