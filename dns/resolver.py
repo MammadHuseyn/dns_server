@@ -5,6 +5,9 @@ from dns.transport import send_query, check_response
 from dns.decoder import decode_message
 from dns.constants import RecordType, Rcode
 from dns.root_hints import ROOT_SERVERS
+from dns.cache import Cache
+
+CACHE = Cache()
 
 class NameNotFoundError(Exception):
     pass
@@ -74,7 +77,20 @@ def query_servers(name, qtype, servers, depth, verbose = False):
         return message
     raise RuntimeError('all servers failed')
 
-def resolve(name, qtype=RecordType.A, depth=0, verbose = False):
+def resolve(name, qtype=RecordType.A, depth=0, verbose=False):
+    cached = CACHE.get(name, qtype)
+    if cached is not None:
+        if verbose:
+            print(f'{"  " * depth}cache hit: {name}')
+        return cached
+
+    records = _resolve_from_root(name, qtype, depth, verbose)
+    CACHE.put(name, qtype, records)
+    return records
+
+
+
+def _resolve_from_root(name, qtype=RecordType.A, depth=0, verbose = False):
     if depth>5:
         raise RuntimeError('depth is more than 5')
     servers = ROOT_SERVERS
